@@ -41,7 +41,11 @@ function controls() {
 
 function errorText(detail) {
   if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) return detail.map(item => item.msg).filter(Boolean).join(". ");
+  if (Array.isArray(detail)) {
+    const messages = detail.filter(item => item.type === "value_error" && typeof item.msg === "string")
+      .map(item => item.msg.replace(/^Value error, /, ""));
+    return messages.join(" ") || "Проверьте название кампании, код страны и выбранный оффер.";
+  }
   return "";
 }
 

@@ -105,10 +105,10 @@ async def _tracker_offers(client: KeitaroClient, campaign_id: int, stream_id: in
         remote = RemoteStream.model_validate(raw)
     except CatalogError as exc:
         if exc.upstream_status == 404:
-            raise HTTPException(409, "Поток больше не найден в Keitaro. Сверьте кампанию через Fetch.") from exc
+            raise HTTPException(409, "Поток больше не найден в Keitaro. Нажмите «Загрузить потоки из Keitaro», чтобы обновить список.") from exc
         raise
     except ValidationError as exc:
-        raise CatalogError("Keitaro returned incomplete stream data.") from exc
+        raise CatalogError("Keitaro вернул неполные данные о потоке.") from exc
     if remote.id != stream_id or remote.campaign_id != campaign_id or remote.flow_schema != "landings":
         raise HTTPException(409, "Поток или его схема в Keitaro не соответствуют выбранному потоку.")
     return [item.model_dump(include={"offer_id", "share", "state"}) for item in remote.offers]
@@ -128,7 +128,7 @@ async def _verify(
         return
     await run_in_threadpool(_advance, engine, stream_id, revision, "release")
     if current == plan.baseline:
-        raise HTTPException(409, "В Keitaro остался исходный состав. Для новой попытки нажмите Push ещё раз.")
+        raise HTTPException(409, "В Keitaro остался исходный состав. Чтобы повторить публикацию, нажмите «Опубликовать в Keitaro».")
     raise HTTPException(409, "В Keitaro другой состав. Черновик сохранён. Сверьте поток перед публикацией.")
 
 

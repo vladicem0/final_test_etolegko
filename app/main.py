@@ -151,9 +151,9 @@ class DraftAction(BaseModel):
     @model_validator(mode="after")
     def check_action_fields(self):
         if (self.action == "cancel") != (self.offer_id is None):
-            raise ValueError("Supply an offer ID for offer actions only.")
+            raise ValueError("Указывайте ID оффера только для действий над ним.")
         if self.share is not None and self.action != "pin":
-            raise ValueError("Only pin accepts an explicit share.")
+            raise ValueError("Долю можно указать только при закреплении оффера.")
         return self
 
 

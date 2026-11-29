@@ -189,7 +189,7 @@ async def resolve_campaign(client: KeitaroClient, engine: Engine, row: Campaign)
     if row.keitaro_id is None:
         matches = await client.campaigns_by_alias(row.alias)
         if len(matches) > 1:
-            raise conflict("Найдено несколько кампаний с alias этой операции.")
+            raise conflict("В Keitaro найдено несколько кампаний с одним служебным идентификатором ссылки.")
         if matches:
             remote = await client.campaign(matches[0]["id"])
             # The tracker alias may have changed since the last local Fetch.
@@ -226,7 +226,7 @@ async def create_campaign(
             raise
         reference = f"Кампания #{row.keitaro_id}" if row.keitaro_id else "Операция создания"
         detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
-        raise HTTPException(exc.status_code, f"{reference} (alias {row.alias}). {detail}") from exc
+        raise HTTPException(exc.status_code, f"{reference} (служебный идентификатор ссылки {row.alias}). {detail}") from exc
 
 
 async def complete_operation(
