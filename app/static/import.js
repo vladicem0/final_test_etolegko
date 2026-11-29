@@ -32,6 +32,14 @@ function updateControls() {
   fetchButton.disabled = busy || !campaign.value || !!pending;
 }
 
+const offerStateLabels = new Map([["active", "Активен"], ["disabled", "Отключён"]]);
+
+function requestErrorMessage(error) {
+  if (error instanceof TypeError) return "Проверьте подключение и повторите запрос.";
+  if (error instanceof SyntaxError) return "Сервер вернул ответ в неожиданном формате.";
+  return error.message;
+}
+
 function showStatus(element, message, error = false) {
   element.textContent = message;
   element.dataset.error = String(error);
@@ -66,12 +74,12 @@ function offerActions(stream, offer) {
   actions.className = "offer-actions";
   const edit = (action, fields = {}) => editStream(stream, {action, offer_id: offer.offer_id, ...fields});
   if (offer.removed) {
-    actions.append(actionButton("Bring back", () => edit("restore")));
+    actions.append(actionButton("Вернуть из архива", () => edit("restore")));
     return actions;
   }
   if (offer.state === "active") {
     if (offer.pinned) {
-      actions.append(actionButton("Unpin", () => edit("unpin")));
+      actions.append(actionButton("Открепить", () => edit("unpin")));
     } else {
       const share = document.createElement("input");
       share.type = "number";
@@ -82,12 +90,12 @@ function offerActions(stream, offer) {
       share.required = true;
       share.value = String(offer.share);
       share.setAttribute("aria-label", "Доля для закрепления оффера #" + offer.offer_id + ", %");
-      actions.append(share, actionButton("Pin", () => {
+      actions.append(share, actionButton("Закрепить", () => {
         if (share.reportValidity()) edit("pin", {share: share.valueAsNumber});
       }));
     }
   }
-  actions.append(actionButton("Remove", () => edit("remove")));
+  actions.append(actionButton("Убрать", () => edit("remove")));
   return actions;
 }
 
@@ -103,7 +111,7 @@ function offerSearch(stream) {
   const matches = document.createElement("select");
   matches.add(new Option("Введите запрос", ""));
   selectLabel.append(matches);
-  const add = actionButton("Add", () => {
+  const add = actionButton("Добавить", () => {
     if (matches.value) editStream(stream, {action: "add", offer_id: Number(matches.value)});
   });
   add.disabled = true;
@@ -130,7 +138,7 @@ function offerSearch(stream) {
           ...results.map(item => new Option("#" + item.id + " · " + item.name, String(item.id))));
       } catch (error) {
         if (!controller.signal.aborted && box.isConnected) {
-          matches.replaceChildren(new Option("Ошибка поиска: " + error.message, ""));
+          matches.replaceChildren(new Option("Не удалось найти оффер. " + requestErrorMessage(error), ""));
         }
       }
     }, 200);
@@ -139,23 +147,32 @@ function offerSearch(stream) {
   return box;
 }
 
+// The creator uses these standard names in Keitaro. Keep custom stream names as entered.
+function streamLabel(stream) {
+  if (stream.type === "default" && stream.schema === "landings" && stream.name === "Offers") return "Офферы";
+  if (stream.type === "regular" && stream.schema === "redirect" && /^Geo [A-Z]{2}$/.test(stream.name)) {
+    return "Страна · " + stream.name.slice(4);
+  }
+  return stream.name;
+}
+
 function renderStream(stream) {
   const section = document.createElement("section");
   section.className = "stream";
   const heading = document.createElement("div");
   heading.className = "stream-heading";
-  heading.append(textElement("h3", stream.position + ". " + stream.name));
+  heading.append(textElement("h3", stream.position + ". " + streamLabel(stream)));
   const editable = stream.editable && !stream.push_pending;
   if (stream.push_pending) {
-    heading.append(textElement("p", "Перед редактированием или Fetch сверьте результат публикации."),
+    heading.append(textElement("p", "Сверьте результат публикации перед редактированием или повторной загрузкой потоков."),
       actionButton("Сверить с Keitaro", () => publishStream(stream)));
   } else if (stream.has_draft) {
     const indicator = textElement("p", "Есть неопубликованные изменения");
     indicator.className = "dirty";
     heading.append(indicator);
     if (editable) {
-      heading.append(actionButton("Push to KT", () => publishStream(stream)),
-        actionButton("Cancel", () => editStream(stream, {action: "cancel"})));
+      heading.append(actionButton("Опубликовать в Keitaro", () => publishStream(stream)),
+        actionButton("Отменить изменения", () => editStream(stream, {action: "cancel"})));
     }
   }
   section.append(heading);
@@ -180,7 +197,7 @@ function renderStream(stream) {
     if (offer.removed) row.className = "archived";
     row.insertCell().textContent = offer.name ? offer.name + " (#" + offer.offer_id + ")" : "#" + offer.offer_id;
     row.insertCell().textContent = offer.share + "%" + (offer.pinned ? " · закреплена" : "");
-    row.insertCell().textContent = offer.removed ? "В локальном архиве" : offer.state;
+    row.insertCell().textContent = offer.removed ? "В локальном архиве" : (offerStateLabels.get(offer.state) ?? offer.state);
     if (editable) row.insertCell().append(offerActions(stream, offer));
   }
   const scroll = document.createElement("div");
@@ -244,7 +261,7 @@ async function loadPage(requestedOffset, restoreId = "") {
     const message = items.length ? "" : requestedOffset ? "Вы на последней странице." : "В Keitaro пока нет кампаний.";
     showStatus(catalogStatus, message);
   } catch (error) {
-    showStatus(catalogStatus, "Не удалось загрузить список кампаний. " + error.message, true);
+    showStatus(catalogStatus, "Не удалось загрузить список кампаний. " + requestErrorMessage(error), true);
     retryOffset = requestedOffset;
     retry.hidden = false;
   } finally {
@@ -265,7 +282,7 @@ async function openSavedSnapshot() {
     const response = await fetch("/api/campaigns/" + campaign.value + "/streams", { signal: controller.signal });
     if (controller.signal.aborted) return;
     if (response.status === 404) {
-      showStatus(statusMessage, "Потоки этой кампании ещё не загружены. Нажмите Fetch streams from KT.");
+      showStatus(statusMessage, "Потоки этой кампании ещё не загружены. Нажмите «Загрузить потоки из Keitaro».");
       return;
     }
     if (!response.ok) throw new Error("HTTP " + response.status);
@@ -274,7 +291,7 @@ async function openSavedSnapshot() {
     renderSnapshot(data);
     showStatus(statusMessage, "Открыт сохранённый снимок.");
   } catch (error) {
-    if (!controller.signal.aborted) showStatus(statusMessage, "Не удалось открыть сохранённые потоки. " + error.message, true);
+    if (!controller.signal.aborted) showStatus(statusMessage, "Не удалось открыть сохранённые потоки. " + requestErrorMessage(error), true);
   }
 }
 
@@ -297,7 +314,7 @@ async function postChange(path, fields, progress, done, refreshOnError = false) 
     renderSnapshot(await response.json());
     showStatus(statusMessage, done);
   } catch (error) {
-    let reason = error.message;
+    let reason = requestErrorMessage(error);
     if (refreshOnError) {
       // Read the local outcome even when the upstream response or the browser connection was lost.
       try {
@@ -306,7 +323,7 @@ async function postChange(path, fields, progress, done, refreshOnError = false) 
         else if (local.status === 404) clearSnapshot();
         else throw new Error("HTTP " + local.status);
       } catch (readError) {
-        reason += " Не удалось перечитать локальный снимок. Обновите страницу. " + readError.message;
+        reason += " Не удалось перечитать локальный снимок. Обновите страницу. " + requestErrorMessage(readError);
       }
     }
     showStatus(statusMessage, reason, true);
@@ -339,7 +356,7 @@ function fetchStreams() {
   pendingDiscard = Object.fromEntries(drafts.map(stream => [stream.id, stream.revision]));
   document.getElementById("discard-info").textContent =
     "После успешной загрузки будут удалены локальные изменения в потоках: " +
-    drafts.map(stream => stream.name + " (#" + stream.id + ")").join(", ") + ".";
+    drafts.map(stream => streamLabel(stream) + " (#" + stream.id + ")").join(", ") + ".";
   discardDialog.returnValue = "keep";
   discardDialog.showModal();
 }

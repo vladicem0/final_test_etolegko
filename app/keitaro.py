@@ -50,22 +50,22 @@ class KeitaroClient:
             response.raise_for_status()
         except httpx.TimeoutException as exc:
             raise CatalogError(
-                "Keitaro did not respond in time.", 504,
+                "Keitaro не ответил вовремя.", 504,
                 request_not_sent=isinstance(exc, (httpx.PoolTimeout, httpx.ConnectTimeout)),
             ) from exc
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            raise CatalogError(f"Keitaro returned HTTP {status}.", upstream_status=status) from exc
+            raise CatalogError(f"Keitaro вернул код HTTP {status}.", upstream_status=status) from exc
         except httpx.RequestError as exc:
             raise CatalogError(
-                "Could not reach the Keitaro API.", request_not_sent=isinstance(exc, httpx.ConnectError)
+                "Не удалось связаться с Keitaro.", request_not_sent=isinstance(exc, httpx.ConnectError)
             ) from exc
 
         try:
             return adapter.validate_json(response.content)
         except ValidationError as exc:
-            description = "an invalid catalog" if adapter is _catalog else "an invalid response"
-            raise CatalogError(f"Keitaro returned {description}.") from exc
+            description = "некорректный справочник" if adapter is _catalog else "некорректный ответ"
+            raise CatalogError(f"Keitaro вернул {description}.") from exc
 
     async def domains(self) -> list[CatalogItem]:
         return await self._request("GET", "domains", _catalog)
@@ -88,10 +88,10 @@ class KeitaroClient:
             offer = await self._request("GET", f"offers/{offer_id}", _offer)
         except CatalogError as exc:
             if exc.upstream_status == 404:
-                raise CatalogError("The selected offer does not exist.", 404, upstream_status=404) from exc
+                raise CatalogError("Выбранный оффер не найден в Keitaro.", 404, upstream_status=404) from exc
             raise
         if offer.id != offer_id:
-            raise CatalogError("Keitaro returned a different offer.")
+            raise CatalogError("Keitaro вернул другой оффер.")
         return offer
 
     async def list_campaigns(self, offset: int, limit: int) -> list[CatalogItem]:
@@ -109,9 +109,9 @@ class KeitaroClient:
                 return matches
             for campaign in page:
                 if not isinstance(campaign.get("alias"), str) or not campaign["alias"]:
-                    raise CatalogError("Keitaro returned a campaign without an alias.")
+                    raise CatalogError("У кампании из Keitaro отсутствует служебный идентификатор ссылки.")
                 if campaign["id"] in seen_ids:
-                    raise CatalogError("Keitaro returned overlapping campaign pages.")
+                    raise CatalogError("В списке Keitaro одна и та же кампания встретилась на нескольких страницах.")
                 seen_ids.add(campaign["id"])
                 if campaign["alias"] == alias:
                     matches.append(campaign)
@@ -120,13 +120,13 @@ class KeitaroClient:
     async def campaign(self, campaign_id: int) -> dict:
         campaign = await self._request("GET", f"campaigns/{campaign_id}", _record)
         if campaign["id"] != campaign_id:
-            raise CatalogError("Keitaro returned a different campaign.")
+            raise CatalogError("Keitaro вернул другую кампанию.")
         return campaign
 
     async def campaign_streams(self, campaign_id: int) -> list[dict]:
         streams = await self._request("GET", f"campaigns/{campaign_id}/streams", _records)
         if any(stream.get("campaign_id") != campaign_id for stream in streams):
-            raise CatalogError("Keitaro returned a stream with a mismatched campaign ID.")
+            raise CatalogError("Keitaro вернул поток другой кампании.")
         return streams
 
     async def get_stream(self, stream_id: int) -> dict:

@@ -85,7 +85,7 @@ def _snapshot(db: Session, campaign_id: int) -> dict:
                 "state": binding.state, "removed": binding.removed, "pinned": binding.pinned,
             })
     if result is None:
-        raise HTTPException(404, "Локального снимка кампании ещё нет. Нажмите Fetch.")
+        raise HTTPException(404, "Потоки кампании ещё не загружены. Нажмите «Загрузить потоки из Keitaro».")
     return overlay_drafts(db, {**result, "streams": list(streams.values())})
 
 
@@ -107,18 +107,18 @@ async def _read_remote(client: KeitaroClient, campaign_id: int):
         campaign = RemoteCampaign.model_validate(remote)
         streams = [RemoteStream.model_validate(row) for row in rows]
     except ValidationError as exc:
-        raise CatalogError("Keitaro returned incomplete campaign or stream data.") from exc
+        raise CatalogError("Keitaro вернул неполные данные о кампании или её потоках.") from exc
     if campaign.id != campaign_id or any(stream.campaign_id != campaign_id for stream in streams):
-        raise CatalogError("Keitaro returned data for a different campaign.")
+        raise CatalogError("Keitaro вернул данные другой кампании.")
     if len({stream.id for stream in streams}) != len(streams):
-        raise CatalogError("Keitaro returned duplicate streams.")
+        raise CatalogError("В ответе Keitaro повторяются потоки.")
     offer_ids = {binding.offer_id for stream in streams for binding in stream.offers}
     names = {}
     if offer_ids:
         for item in await client.offers():
             if item.id in offer_ids:
                 if item.id in names or not item.name.strip():
-                    raise CatalogError("Keitaro returned invalid offer catalog entries.")
+                    raise CatalogError("Keitaro вернул некорректные записи в справочнике офферов.")
                 names[item.id] = item.name
     return campaign, streams, offer_ids, names
 
@@ -132,7 +132,7 @@ def _update_offers(db: Session, offer_ids: set[int], names: dict[int, str]) -> N
             else:
                 db.add(Offer(id=offer_id, name=names[offer_id]))
         elif offer_id not in known:
-            raise CatalogError(f"Keitaro did not return the name of offer #{offer_id}.")
+            raise CatalogError(f"Keitaro не вернул название оффера №{offer_id}.")
     db.flush()
 
 
@@ -193,7 +193,7 @@ async def fetch_campaign(
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         row = db.scalar(select(Campaign).where(Campaign.keitaro_id == remote.id))
         if (row.snapshot_revision if row else 0) != revision:
-            raise HTTPException(409, "Снимок уже обновлён другим запросом. Повторите Fetch.")
+            raise HTTPException(409, "Другой запрос уже обновил потоки. Нажмите «Загрузить потоки из Keitaro» ещё раз.")
         _check_discard(db, campaign_id, discard_drafts)
         if discard_drafts:
             clear_drafts(db, list(discard_drafts))
@@ -201,7 +201,7 @@ async def fetch_campaign(
             Campaign.alias == remote.alias, Campaign.keitaro_id.is_(None),
         ))
         if pending_creator is not None:
-            raise HTTPException(409, "Alias связан с незавершённым созданием. Проверьте состояние этой операции.")
+            raise HTTPException(409, "Этот служебный идентификатор ссылки уже используется для создания кампании. Проверьте, завершилось ли создание.")
         if row is None:
             row = Campaign(
                 keitaro_id=remote.id, name=remote.name,
@@ -221,7 +221,7 @@ async def fetch_campaign(
             Stream.id.in_([stream.id for stream in streams]), Stream.campaign_id != row.id,
         ).limit(1))
         if foreign_stream is not None:
-            raise CatalogError(f"Keitaro returned stream #{foreign_stream} from another campaign.")
+            raise CatalogError(f"Keitaro вернул поток №{foreign_stream} из другой кампании.")
         bindings: dict[int, dict[int, StreamOffer]] = {}
         for binding in db.scalars(select(StreamOffer).where(StreamOffer.stream_id.in_(known_streams))):
             bindings.setdefault(binding.stream_id, {})[binding.offer_id] = binding
